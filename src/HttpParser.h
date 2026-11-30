@@ -522,12 +522,14 @@ private:
 
             /* Add all headers to bloom filter */
             req->bf.reset();
+            bool seenHost = false;
             for (HttpRequest::Header *h = req->headers; (++h)->key.length(); ) {
-                if (req->bf.mightHave(h->key)) [[unlikely]] {
+                if (h->key == "host") [[unlikely]] {
                     /* Host header is not allowed twice */
-                    if (h->key == "host" && req->getHeader("host").data()) {
+                    if (seenHost) {
                         return {HTTP_ERROR_400_BAD_REQUEST, FULLPTR};
                     }
+                    seenHost = true;
                 }
                 req->bf.add(h->key);
             }
