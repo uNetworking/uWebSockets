@@ -64,6 +64,7 @@ private:
     bool ancientHttp;
     unsigned int querySeparator;
     bool didYield;
+    std::string lowerCaseMethod;
     BloomFilter bf;
     std::pair<int, std::string_view *> currentParameters;
     std::map<std::string, unsigned short, std::less<>> *currentParameterOffsets = nullptr;
@@ -149,11 +150,14 @@ public:
 
     std::string_view getMethod() {
         /* Compatibility hack: lower case method (todo: remove when major version bumps) */
-        for (unsigned int i = 0; i < headers->key.length(); i++) {
-            ((char *) headers->key.data())[i] |= 32;
+        if (lowerCaseMethod.empty()) {
+            lowerCaseMethod.assign(headers->key);
+            for (char &c : lowerCaseMethod) {
+                c |= 32;
+            }
         }
 
-        return std::string_view(headers->key.data(), headers->key.length());
+        return lowerCaseMethod;
     }
 
     /* Returns the raw querystring as a whole, still encoded */

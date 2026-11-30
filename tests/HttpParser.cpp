@@ -26,6 +26,29 @@ int main() {
         }
     }
 
+    /* Lower-casing a method must not change the case-sensitive method used for routing. */
+    for (const std::string method : {"GET", "get", "PoSt"}) {
+        std::string req = method + " / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+        unsigned int length = (unsigned int) req.size();
+        req.append(32, 'E');
+
+        bool methodPreserved = false;
+        void *methodUser = (void *) 13;
+        uWS::HttpParser methodParser;
+        auto [methodErr, methodReturned] = methodParser.consumePostPadded(req.data(), length, methodUser, nullptr, [&](void *s, uWS::HttpRequest *httpRequest) -> void * {
+            std::string lowerMethod(httpRequest->getMethod());
+            methodPreserved = httpRequest->getCaseSensitiveMethod() == method && httpRequest->getMethod() == lowerMethod;
+            return s;
+        }, [](void *s, std::string_view, bool) -> void * {
+            return s;
+        });
+
+        if (methodReturned != methodUser || !methodPreserved) {
+            std::cerr << "Method " << method << " was mutated by getMethod()" << std::endl;
+            return 1;
+        }
+    }
+
     /* Parser needs at least 8 bytes post padding */
     unsigned char data[] = {0x47, 0x45, 0x54, 0x20, 0x2f, 0x20, 0x48, 0x54, 0x54, 0x50, 0x2f, 0x31, 0x2e, 0x31, 0xd, 0xa, 0x61, 0x73, 0x63, 0x69, 0x69, 0x3a, 0x20, 0x74, 0x65, 0x73, 0x74, 0xd, 0xa, 0x75, 0x74, 0x66, 0x38, 0x3a, 0x20, 0xd1, 0x82, 0xd0, 0xb5, 0xd1, 0x81, 0xd1, 0x82, 0xd, 0xa, 0x48, 0x6f, 0x73, 0x74, 0x3a, 0x20, 0x31, 0x32, 0x37, 0x2e, 0x30, 0x2e, 0x30, 0x2e, 0x31, 0xd, 0xa, 0x43, 0x6f, 0x6e, 0x6e, 0x65, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x3a, 0x20, 0x63, 0x6c, 0x6f, 0x73, 0x65, 0xd, 0xa, 0xd, 0xa, 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'E'};
     int size = sizeof(data) - 8;
