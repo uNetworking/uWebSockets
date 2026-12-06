@@ -42,7 +42,7 @@ struct AsyncFileStreamer {
         if (!chunk.length() || res->tryEnd(chunk, remaining_data).first) {
             /* Request new chunk */
             // todo: we need to abort this callback if peer closed!
-            // this also means Loop::defer needs to support aborting (functions should embedd an atomic boolean abort or something)
+            // this also means Loop::defer needs to support aborting (functions should embed an atomic boolean abort or something)
 
             // Loop::defer(f) -> integer
             // Loop::abort(integer)
