@@ -49,7 +49,7 @@ namespace uWS {
     }
 }
 
-/* An app is a convenience wrapper of some of the most used fuctionalities and allows a
+/* An app is a convenience wrapper of some of the most used functionalities and allows a
  * builder-pattern kind of init. Apps operate on the implicit thread local Loop */
 
 #include "HttpContext.h"

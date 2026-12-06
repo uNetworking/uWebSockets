@@ -101,18 +101,18 @@ public:
 
     unsigned int addDependentWaitingRequest(HttpResponse<false> *res) {
 
-        // this is okay because res->end will mark the JS socket as done, so even if we replace the onaborted, someone must have clled res.end before we got here
+        // this is okay because res->end will mark the JS socket as done, so even if we replace the onaborted, someone must have called res.end before we got here
         // and since a whole route is either cached or not (it only ever sees either HttpCachedResponse or HttpRresponse), then
         // we cannot have any onAborted from ourselves (they need to have come from a kept-alive socket that previously visited a non-cached route that set the onAborted
-        // that we now override but again - since that request mumst have been ended for us to even end up here, that's fine either way)
+        // that we now override but again - since that request must have been ended for us to even end up here, that's fine either way)
 
-        // this shjould be fine but consider the case where keep-alive and we have a JS-level onAborted that gets overridden here
+        // this should be fine but consider the case where keep-alive and we have a JS-level onAborted that gets overridden here
         // basically, consider when JS land holds on to a uWS.HttpResponse object past the .end call of a previous event and then we
-        // become dependent on cahce in the next call, and here we now override the onAborted
+        // become dependent on cache in the next call, and here we now override the onAborted
         // then the JS user invalidly call the stored uWS.HttpResponse and you get segfault rather than a proper exception from V8
         // that case is edge case, but still needs to be handled gracefully somehow
         res->onAborted([this, res]() {
-            // note: we cannot really override onaborted liek this, becuse the JS wrapper needs to mark resObj invalid
+            // note: we cannot really override onaborted like this, becuse the JS wrapper needs to mark resObj invalid
             // so we need to expose some way to "decorate" our onAborted with extra work so that the JS wrapper can do its stuff
             waitingHttpResponses.erase(res);
         });
@@ -143,7 +143,7 @@ public:
         /* Emit the response to all waiting (dependent) sockets with their own corking */
         for (auto dependentRes : waitingHttpResponses) {
             /* If the handler is sync (fills the cache sync), then we cannot have more than 1 socket in the waitingHttpRespones list (ourselves).
-            * So cokring is fine, it will succeed (in doing nothing).
+            * So corking is fine, it will succeed (in doing nothing).
             * If the handler is not sync, then we must stand in some out-of-uWS handler, so corking will succeed even then */
             dependentRes->cork([dependentRes, this]() {
                 if (status.length()) {
