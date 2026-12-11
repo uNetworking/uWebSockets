@@ -216,7 +216,9 @@ public:
     }
 };
 
-typedef std::unordered_map<std::string_view, CacheEntry *, 
+/* The key must own its bytes; a std::string_view would point into the request
+ * buffer, which the next read overwrites and the socket frees */
+typedef std::unordered_map<std::string, CacheEntry *, 
                        StringViewHash, 
                        StringViewEqual> CacheType;
 
@@ -228,7 +230,7 @@ public:
         
         ((Derived *)this)->get(url, [this, handler = std::move(handler), cacheOptions](auto *res, auto *req) mutable {
             /* We need to know the cache key and the time of now */
-            std::string_view cache_key = req->getFullUrl();
+            std::string cache_key{req->getFullUrl()};
             time_t now = /*time_ms();*/static_cast<LoopData *>(us_loop_ext((us_loop_t *)uWS::Loop::get()))->cacheTimepoint;
 
             unsigned int lowerExpiry = cacheOptions.lowerExpiry;
