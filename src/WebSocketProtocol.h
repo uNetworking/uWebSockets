@@ -484,6 +484,12 @@ public:
             parseNext:
             while (length >= SHORT_MESSAGE_HEADER) {
 
+                /* Wait for the whole header before looking at it, as it is parsed again once complete
+                 * and setCompressed must only be called once per frame */
+                if ((payloadLength(src) == 126 && length < MEDIUM_MESSAGE_HEADER) || (payloadLength(src) == 127 && length < LONG_MESSAGE_HEADER)) {
+                    break;
+                }
+
                 // invalid reserved bits / invalid opcodes / invalid control frames / set compressed frame
                 if ((rsv1(src) && !Impl::setCompressed(wState, user)) || rsv23(src) || (getOpCode(src) > 2 && getOpCode(src) < 8) ||
                     getOpCode(src) > 10 || (getOpCode(src) > 2 && (!isFin(src) || payloadLength(src) > 125))) {
