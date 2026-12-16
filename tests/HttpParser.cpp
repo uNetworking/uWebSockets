@@ -128,6 +128,38 @@ int main() {
         }
     }
 
+    /* Bloom-filter collisions must not be mistaken for a duplicate Host header. */
+    struct {
+        const char *headers;
+        bool accept;
+    } hostCases[] = {
+        {"hxsst: 1\r\nHost: example.com\r\n", true},
+        {"Host: example.com\r\nhxsst: 1\r\n", true},
+        {"Host: example.com\r\nHost: example.org\r\n", false},
+        {"hxsst: 1\r\nHost: example.com\r\nhOsT: example.org\r\n", false},
+    };
+
+    for (auto &c : hostCases) {
+        std::string req = std::string("GET / HTTP/1.1\r\n") + c.headers + "\r\n";
+        unsigned int length = (unsigned int) req.size();
+        req.append(32, 'E');
+
+        void *hostUser = (void *) 13;
+        uWS::HttpParser hostParser;
+        auto [hostErr, hostReturned] = hostParser.consumePostPadded(req.data(), length, hostUser, nullptr, [](void *s, uWS::HttpRequest *) -> void * {
+            return s;
+        }, [](void *s, std::string_view, bool) -> void * {
+            return s;
+        });
+
+        bool accepted = hostReturned == hostUser;
+        if (accepted != c.accept) {
+            std::cerr << "Headers " << c.headers << " expected " << (c.accept ? "accept" : "400")
+                      << ", got err=" << hostErr << std::endl;
+            return 1;
+        }
+    }
+
     /* RFC 9112 3.2: a Host with a path, a query or a fragment is invalid */
     for (const char *host : {"localhost:8080/path", "localhost?a", "localhost#a"}) {
         std::string req = std::string("GET / HTTP/1.1\r\nHost: ") + host + "\r\n\r\n";
