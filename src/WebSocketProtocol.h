@@ -358,7 +358,9 @@ protected:
     template <unsigned int MESSAGE_HEADER, typename T>
     static inline bool consumeMessage(T payLength, char *&src, unsigned int &length, WebSocketState<isServer> *wState, void *user) {
         if (getOpCode(src)) {
-            if (wState->state.opStack == 1 || (!wState->state.lastFin && getOpCode(src) < 2)) {
+            /* A data frame (other than continuation) cannot start while a fragmented message is in progress.
+             * Control frames always end within themselves, so opStack is 0 here only within a fragmented message */
+            if (wState->state.opStack == 1 || (wState->state.opStack == 0 && getOpCode(src) < 3)) {
                 Impl::forceClose(wState, user, ERR_PROTOCOL);
                 return true;
             }
