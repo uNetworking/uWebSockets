@@ -376,6 +376,14 @@ public:
         if (webSocketContextData->openHandler) {
             webSocketContextData->openHandler(webSocket);
         }
+
+        /* The HTTP connection is gone, so emit the filter decrement for it. This socket
+         * no longer belongs to the HTTP context and will never get its close event there.
+         * Emitting after the open event keeps a combined HTTP + WebSocket connection
+         * count from flickering. */
+        for (auto &f : httpContextData->filterHandlers) {
+            f((HttpResponse<SSL> *) webSocket, -1);
+        }
     }
 
     /* Immediately terminate this Http response */
