@@ -524,7 +524,7 @@ private:
             req->bf.reset();
             bool seenHost = false;
             for (HttpRequest::Header *h = req->headers; (++h)->key.length(); ) {
-                if (h->key == "host") [[unlikely]] {
+                if (h->key.length() == 4 && h->key == std::string_view("host", 4)) [[unlikely]] {
                     /* Host header is not allowed twice */
                     if (seenHost) {
                         return {HTTP_ERROR_400_BAD_REQUEST, FULLPTR};
