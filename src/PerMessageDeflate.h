@@ -255,7 +255,7 @@ struct InflationStream {
             inflationStream.avail_out = LARGE_BUFFER_SIZE;
 
             err = ::inflate(&inflationStream, Z_SYNC_FLUSH);
-            if (err == Z_OK && inflationStream.avail_out) {
+            if ((err == Z_OK || err == Z_STREAM_END) && inflationStream.avail_out) {
                 break;
             }
 
@@ -263,6 +263,20 @@ struct InflationStream {
 
 
         } while (inflationStream.avail_out == 0 && zlibContext->dynamicInflationBuffer.length() <= maxPayloadLength);
+
+        /* A DEFLATE block with BFINAL set ends the stream, which is a valid way to compress a message
+         * (RFC 7692, section 7.2.3.4). Start over for the next message, keeping the sliding window
+         * when it is taken over */
+        if (err == Z_STREAM_END) {
+            if (!reset) {
+                unsigned char window[32768];
+                uInt windowLength = 0;
+                inflateGetDictionary(&inflationStream, window, &windowLength);
+                inflateReset(&inflationStream);
+                inflateSetDictionary(&inflationStream, window, windowLength);
+            }
+            err = Z_OK;
+        }
 
         if (reset) {
             inflateReset(&inflationStream);
