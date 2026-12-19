@@ -358,7 +358,10 @@ protected:
     template <unsigned int MESSAGE_HEADER, typename T>
     static inline bool consumeMessage(T payLength, char *&src, unsigned int &length, WebSocketState<isServer> *wState, void *user) {
         if (getOpCode(src)) {
-            if (wState->state.opStack == 1 || (!wState->state.lastFin && getOpCode(src) < 2)) {
+            /* RFC 6455 5.4: a data frame must not start while a fragmented message is incomplete.
+             * opStack holds that message until its FIN arrives; lastFin cannot answer this since
+             * interleaved control frames set it too. */
+            if (wState->state.opStack == 1 || (wState->state.opStack == 0 && getOpCode(src) < 3)) {
                 Impl::forceClose(wState, user, ERR_PROTOCOL);
                 return true;
             }
