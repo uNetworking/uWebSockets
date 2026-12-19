@@ -41,12 +41,18 @@ struct LocalCluster {
                     /* Distribute this socket in round robin fashion */
                     //std::cout << "About to load balance " << fd << " to " << roundRobin << std::endl;
 
-                    auto receivingApp = apps[roundRobin];
-                    apps[roundRobin]->getLoop()->defer([fd, ipStore = std::string(ip, ip + ip_length), receivingApp]() {
+                    /* Other workers may still be appending to apps (under m), which can
+                     * reallocate it and leave roundRobin past its current size. */
+                    std::unique_lock<std::mutex> lock(m);
+                    unsigned int index = roundRobin % apps.size();
+                    uWS::SSLApp *receivingApp = apps[index];
+                    roundRobin = (index + 1) % hardwareConcurrency;
+                    lock.unlock();
+
+                    receivingApp->getLoop()->defer([fd, ipStore = std::string(ip, ip + ip_length), receivingApp]() {
                         receivingApp->adoptSocket(fd, std::string_view(ipStore));
                     });
 
-                    roundRobin = (roundRobin + 1) % hardwareConcurrency;
                     return (LIBUS_SOCKET_DESCRIPTOR) -1;
                 });
                 m.unlock();
