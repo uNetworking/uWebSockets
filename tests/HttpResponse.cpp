@@ -337,6 +337,14 @@ int main() {
             res->write("hello world");
             res->end();
         });
+    }).get("/deferred", [loop](auto *res, auto * /*req*/) {
+        auto aborted = std::make_shared<bool>(false);
+        res->onAborted([aborted]() { *aborted = true; });
+        loop->defer([res, aborted]() {
+            if (!*aborted) {
+                res->end("foo");
+            }
+        });
     }).get("/backpressure", [&](auto *res, auto * /*req*/) {
         res->onAborted([]() {});
         res->cork([res]() {
@@ -369,6 +377,19 @@ int main() {
     }
 
     std::thread client([loop, &app, port, &backpressureWritten]() {
+        /* A request pipelined after one with Connection: close is not answered, and the first one still is.
+         * The first request is written in the path, request() puts the second one after it */
+        for (const char *path : {"/write-end", "/deferred"}) {
+            std::string pipelined = request(port, (std::string(path) + " HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\nGET /hex-size").c_str());
+            if (pipelined.rfind("HTTP/1.1 200 OK\r\n", 0) != 0 || pipelined.find("HTTP/1.1", 1) != std::string::npos) {
+                std::cerr << path << " with a pipelined request expected one response, got: ";
+                dump(pipelined);
+                std::cerr << std::endl;
+                std::abort();
+            }
+        }
+        std::cout << "OK Connection: close" << std::endl;
+
         expectChunked(port, "/write-end", "3\r\nfoo\r\n0\r\n\r\n");
         expectChunked(port, "/begin-write-end", "3\r\nfoo\r\n0\r\n\r\n");
         expectChunked(port, "/begin-end", "0\r\n\r\n");

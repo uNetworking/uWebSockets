@@ -155,6 +155,20 @@ private:
 
             /* The return value is entirely up to us to interpret. The HttpParser only care for whether the returned value is DIFFERENT or not from passed user */
             auto [err, returnedSocket] = httpResponseData->consumePostPadded(data, (unsigned int) length, s, proxyParser, [httpContextData](void *s, HttpRequest *httpRequest) -> void * {
+                /* RFC 9112 9.6: no request is processed after one with Connection: close. If that one is
+                 * still pending its end closes the socket, if it is done we do it here */
+                if (int state = ((HttpResponseData<SSL> *) us_socket_ext(SSL, (us_socket_t *) s))->state; state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE) {
+                    if ((state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
+                        AsyncSocket<SSL> *asyncSocket = (AsyncSocket<SSL> *) s;
+                        asyncSocket->uncork();
+                        if (asyncSocket->getBufferedAmount() == 0) {
+                            asyncSocket->shutdown();
+                            asyncSocket->close();
+                        }
+                    }
+                    return nullptr;
+                }
+
                 /* For every request we reset the timeout and hang until user makes action */
                 /* Warning: if we are in shutdown state, resetting the timer is a security issue! */
                 us_socket_timeout(SSL, (us_socket_t *) s, 0);
