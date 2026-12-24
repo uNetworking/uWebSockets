@@ -300,16 +300,55 @@ private:
         return (void *)p;
     }
 
+    /* RFC 9112 3.2.2: does the target start with http:// or https://, in any case? A target cut by the end also counts,
+     * the rest of consumeRequestLine then sees that it is not complete. */
+    static inline bool isAbsoluteForm(const char *target, const char *end) {
+        for (const char *scheme : {"http://", "https://"}) {
+            const char *p = target;
+            while (*scheme && p != end && (*p | 32) == *scheme) {
+                p++;
+                scheme++;
+            }
+            if (!*scheme || p == end) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* RFC 9112 3.2.2: the authority of an absolute-form target replaces the Host header, what is after it is the target */
+    static void splitAbsoluteForm(HttpRequest::Header *headers) {
+        std::string_view target = headers->value;
+        target.remove_prefix(target.find("//") + 2);
+        std::string_view authority = target.substr(0, target.find_first_of("/?#"));
+        target.remove_prefix(authority.length());
+
+        if (!target.length() || target[0] != '/') {
+            /* An empty path is "/". The authority moves one byte left, over the last slash of ://, to make room for it */
+            char *moved = (char *) memmove((char *) authority.data() - 1, authority.data(), authority.length());
+            authority = {moved, authority.length()};
+            moved[authority.length()] = '/';
+            target = {moved + authority.length(), target.length() + 1};
+        }
+        headers->value = target;
+
+        while ((++headers)->key.length()) {
+            if (headers->key == "host") {
+                headers->value = authority;
+            }
+        }
+    }
+
     /* Puts method as key, target as value and returns non-null (or nullptr on error). */
     static inline char *consumeRequestLine(char *data, char *end, HttpRequest::Header &header) {
-        /* Scan until single SP, assume next is / (origin request), or * for OPTIONS (asterisk form) */
+        /* Scan until single SP, assume next is / (origin request), * for OPTIONS (asterisk form) or http(s):// (absolute form) */
         char *start = data;
         /* This catches the post padded CR and fails */
         while (data[0] > 32) data++;
         if (&data[1] == end) [[unlikely]] {
             return nullptr;
         }
-        if (data[0] == 32 && (data[1] == '/' || (data[1] == '*' && data[2] == 32 && data - start == 7 && !memcmp(start, "OPTIONS", 7)))) [[likely]] {
+        if (data[0] == 32 && (data[1] == '/' || (data[1] == '*' && (data[2] == 32 || &data[2] == end) && data - start == 7 && !memcmp(start, "OPTIONS", 7)) || isAbsoluteForm(data + 1, end))) [[likely]] {
             header.key = {start, (size_t) (data - start)};
             data++;
             /* Scan for less than 33 (catches post padded CR and fails) or more than 126 (not ASCII, fails) */
@@ -532,6 +571,11 @@ private:
                 req->bf.add(h->key);
             }
             
+            /* Anything else than origin-form or asterisk-form is absolute-form here */
+            if (req->headers->value[0] != '/' && req->headers->value[0] != '*') [[unlikely]] {
+                splitAbsoluteForm(req->headers);
+            }
+
             /* Break if no host header or empty string */
             if (!req->getHeader("host").length()) {
                 return {HTTP_ERROR_400_BAD_REQUEST, FULLPTR};
