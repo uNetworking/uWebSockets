@@ -480,9 +480,9 @@ public:
             user.httpRequest->setParameters(r->getParameters());
             user.httpRequest->setParameterOffsets(&parameterOffsets);
 
-            /* Middleware? Automatically respond to expectations */
+            /* Middleware? Automatically respond to expectations (case-insensitive, RFC 9110 10.1.1) */
             std::string_view expect = user.httpRequest->getHeader("expect");
-            if (expect.length() && expect == "100-continue") {
+            if (expect.length() == 12 && std::equal(expect.begin(), expect.end(), "100-continue", [](char a, char b) { return (a | 32) == b; })) {
                 user.httpResponse->writeContinue();
             }
 
