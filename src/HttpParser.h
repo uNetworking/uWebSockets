@@ -393,6 +393,11 @@ private:
          * for PROXY means we can end up succeeding, yet leaving bytes in the fallback buffer
          * which is then removed, and our counters to flip due to overflow and we end up with a crash */
 
+        /* RFC 9112 2.2: ignore empty lines before the request line, some clients send one after a body */
+        while (postPaddedBuffer[0] == '\r' && postPaddedBuffer[1] == '\n') [[unlikely]] {
+            postPaddedBuffer += 2;
+        }
+
         /* The request line is different from the field names / field values */
         if ((char *) 2 > (postPaddedBuffer = consumeRequestLine(postPaddedBuffer, end, headers[0]))) {
             /* Error - invalid request line */

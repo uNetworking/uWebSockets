@@ -92,6 +92,35 @@ int main() {
         }
     }
 
+    /* RFC 9112 2.2: empty lines before a request line are ignored, also when they come after a body
+     * and also when the read ends in the middle of them */
+    for (std::string req : {"\r\nGET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nGET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                            "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\nhi\r\n\r\nGET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"}) {
+        for (size_t cut = 0; cut < req.size(); cut++) {
+            int requests = 0;
+            void *emptyLineUser = (void *) 13;
+            void *emptyLineReturned = emptyLineUser;
+            uWS::HttpParser emptyLineParser;
+            for (std::string part : {req.substr(0, cut), req.substr(cut)}) {
+                unsigned int length = (unsigned int) part.size();
+                part.append(32, 'E');
+                if (length && emptyLineReturned == emptyLineUser) {
+                    emptyLineReturned = emptyLineParser.consumePostPadded(part.data(), length, emptyLineUser, nullptr, [&requests](void *s, uWS::HttpRequest *httpRequest) -> void * {
+                        requests += httpRequest->getUrl() == "/";
+                        return s;
+                    }, [](void *s, std::string_view, bool) -> void * {
+                        return s;
+                    }).second;
+                }
+            }
+
+            if (emptyLineReturned != emptyLineUser || requests != 2) {
+                std::cerr << "Empty line before the request line, cut at " << cut << ": expected 2 requests, got " << requests << std::endl;
+                return 1;
+            }
+        }
+    }
+
     /* Issue 1941: accept Transfer-Encoding when the final coding is chunked (case-insensitive). */
     struct {
         const char *te;
