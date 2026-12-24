@@ -332,11 +332,7 @@ private:
                     if (memcmp(" HTTP/1.1\r\n", data, 11) == 0) {
                         return data + 11;
                     }
-                    /* If we stand at the post padded CR, we have fragmented input so try again later */
-                    if (data[0] == '\r') {
-                        return nullptr;
-                    }
-                    /* This is an error */
+                    /* This is an error, also a CR: the post padded one was handled above */
                     return (char *) 0x1;
                 }
             }
@@ -472,7 +468,10 @@ private:
                     }
                 }
             } else {
-                /* We are either out of search space or this is a malformed request */
+                /* A CR without LF is a malformed request (RFC 9112 2.2), or we are out of search space */
+                if (postPaddedBuffer + 1 < end) {
+                    err = HTTP_ERROR_400_BAD_REQUEST;
+                }
                 return 0;
             }
         }

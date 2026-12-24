@@ -26,6 +26,39 @@ int main() {
         }
     }
 
+    /* RFC 9112 2.2: a CR without LF gets a 400, it used to wait for more data.
+     * Every request is also cut at each byte, the CR of a CRLF at the end of a read is not bare */
+    for (std::string req : {"GET /ec\rho HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                            "GET /\r\nHost: 127.0.0.1\r\nX-Long: enough\r\n\r\n",
+                            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Cr: a\rb\r\n\r\n",
+                            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Cr: ab\r\n\r\n"}) {
+        bool accept = req.find("ab") != std::string::npos;
+        for (size_t cut = 0; cut < req.size(); cut++) {
+            int requests = 0;
+            void *crUser = (void *) 13;
+            void *crReturned = crUser;
+            uWS::HttpParser crParser;
+            for (std::string part : {req.substr(0, cut), req.substr(cut)}) {
+                unsigned int length = (unsigned int) part.size();
+                part.append(32, 'E');
+                if (length && crReturned == crUser) {
+                    crReturned = crParser.consumePostPadded(part.data(), length, crUser, nullptr, [&requests](void *s, uWS::HttpRequest *) -> void * {
+                        requests++;
+                        return s;
+                    }, [](void *s, std::string_view, bool) -> void * {
+                        return s;
+                    }).second;
+                }
+            }
+
+            bool ok = accept ? (crReturned == crUser && requests == 1) : crReturned != crUser;
+            if (!ok) {
+                std::cerr << "Bare CR request \"" << req << "\" cut at " << cut << " expected " << (accept ? "accept" : "400") << std::endl;
+                return 1;
+            }
+        }
+    }
+
     /* Parser needs at least 8 bytes post padding */
     unsigned char data[] = {0x47, 0x45, 0x54, 0x20, 0x2f, 0x20, 0x48, 0x54, 0x54, 0x50, 0x2f, 0x31, 0x2e, 0x31, 0xd, 0xa, 0x61, 0x73, 0x63, 0x69, 0x69, 0x3a, 0x20, 0x74, 0x65, 0x73, 0x74, 0xd, 0xa, 0x75, 0x74, 0x66, 0x38, 0x3a, 0x20, 0xd1, 0x82, 0xd0, 0xb5, 0xd1, 0x81, 0xd1, 0x82, 0xd, 0xa, 0x48, 0x6f, 0x73, 0x74, 0x3a, 0x20, 0x31, 0x32, 0x37, 0x2e, 0x30, 0x2e, 0x30, 0x2e, 0x31, 0xd, 0xa, 0x43, 0x6f, 0x6e, 0x6e, 0x65, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x3a, 0x20, 0x63, 0x6c, 0x6f, 0x73, 0x65, 0xd, 0xa, 0xd, 0xa, 'E', 'E', 'E', 'E', 'E', 'E', 'E', 'E'};
     int size = sizeof(data) - 8;
