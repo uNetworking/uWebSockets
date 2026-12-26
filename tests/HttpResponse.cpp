@@ -379,6 +379,18 @@ int main() {
         expectChunked(port, "/empty-write", "0\r\n\r\n");
         expectChunked(port, "/hex-size", "b\r\nhello world\r\n0\r\n\r\n");
 
+        /* The value of Expect is case-insensitive. The header is written in the path, request() puts the rest after it */
+        for (const char *path : {"/write-end HTTP/1.1\r\nExpect: 100-continue\r\nX: ", "/write-end HTTP/1.1\r\nExpect: 100-Continue\r\nX: "}) {
+            std::string continued = request(port, path);
+            if (continued.rfind("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n", 0) != 0) {
+                std::cerr << "missing 100 Continue in: ";
+                dump(continued);
+                std::cerr << std::endl;
+                std::abort();
+            }
+        }
+        std::cout << "OK Expect" << std::endl;
+
         std::string response = requestAfterBackpressure(port, "/backpressure", backpressureWritten);
         if (response.find("Transfer-Encoding: chunked\r\n") == std::string::npos) {
             std::cerr << "/backpressure missing Transfer-Encoding: chunked\n";

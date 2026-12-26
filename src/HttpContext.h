@@ -26,6 +26,8 @@
 #include "AsyncSocket.h"
 #include "WebSocketData.h"
 
+#include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <iostream>
 #include "MoveOnlyFunction.h"
@@ -64,6 +66,22 @@ private:
 
     static HttpContextData<SSL> *getSocketContextDataS(us_socket_t *s) {
         return (HttpContextData<SSL> *) us_socket_context_ext(SSL, getSocketContext(s));
+    }
+
+    /* Case-insensitive compare with "100-continue", as two words */
+    static bool isExpectContinue(std::string_view expect) {
+        if (expect.length() != 12) {
+            return false;
+        }
+
+        uint32_t head, expectedHead;
+        uint64_t tail, expectedTail;
+        std::memcpy(&head, expect.data(), 4);
+        std::memcpy(&expectedHead, "100-", 4);
+        std::memcpy(&tail, expect.data() + 4, 8);
+        std::memcpy(&expectedTail, "continue", 8);
+
+        return (head == expectedHead) & ((tail | 0x2020202020202020ULL) == expectedTail);
     }
 
     /* Init the HttpContext by registering libusockets event handlers */
@@ -480,9 +498,9 @@ public:
             user.httpRequest->setParameters(r->getParameters());
             user.httpRequest->setParameterOffsets(&parameterOffsets);
 
-            /* Middleware? Automatically respond to expectations */
+            /* Middleware? Automatically respond to expectations (case-insensitive, RFC 9110 10.1.1) */
             std::string_view expect = user.httpRequest->getHeader("expect");
-            if (expect.length() && expect == "100-continue") {
+            if (isExpectContinue(expect)) {
                 user.httpResponse->writeContinue();
             }
 
