@@ -42,8 +42,8 @@ int main() {
             std::cout << key << ": " << value << std::endl;
         }
 
-        /* Since we did proper whitespace trimming this thing is there, but empty */
-        assert(httpRequest->getHeader("utf8").data());
+        /* OWS is SP and HTAB only, so the obs-text value arrives as it was sent */
+        assert(httpRequest->getHeader("utf8") == "\xd1\x82\xd0\xb5\xd1\x81\xd1\x82");
 
         /* Return ok */
         return s;
@@ -228,6 +228,45 @@ int main() {
         if (!ok) {
             std::cerr << "Content-Length " << contentLength << " expected " << (accept ? "one request" : "400")
                       << ", got requests=" << requests << std::endl;
+            return 1;
+        }
+    }
+
+    /* RFC 9110 5.5: OWS is SP and HTAB, so obs-text at either end of a field value belongs to the value.
+     * Trimming it away let Content-Length: 1<0xFF> and Transfer-Encoding: chunked<0xFF> frame a body */
+    struct {
+        const char *header;
+        const char *body;
+        const char *name;
+        const char *value;
+        bool accept;
+    } obsTextCases[] = {
+        {"Content-Length: 1\xff", "A", "content-length", "", false},
+        {"Content-Length: \xff" "1", "A", "content-length", "", false},
+        {"Transfer-Encoding: chunked\xff", "0\r\n\r\n", "transfer-encoding", "", false},
+        {"X-Key: a\xff", "", "x-key", "a\xff", true},
+        {"X-Key: \t a \t", "", "x-key", "a", true},
+    };
+
+    for (auto &c : obsTextCases) {
+        std::string req = std::string("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n") + c.header + "\r\n\r\n" + c.body;
+        unsigned int length = (unsigned int) req.size();
+        req.append(32, 'E');
+
+        std::string value;
+        void *obsUser = (void *) 13;
+        uWS::HttpParser obsParser;
+        auto [obsErr, obsReturned] = obsParser.consumePostPadded(req.data(), length, obsUser, nullptr, [&value, &c](void *s, uWS::HttpRequest *httpRequest) -> void * {
+            value = httpRequest->getHeader(c.name);
+            return s;
+        }, [](void *s, std::string_view, bool) -> void * {
+            return s;
+        });
+
+        bool accepted = obsReturned == obsUser;
+        if (accepted != c.accept || (c.accept && value != c.value)) {
+            std::cerr << "Header \"" << c.header << "\" expected " << (c.accept ? "accept" : "400")
+                      << ", got err=" << obsErr << " value=\"" << value << "\"" << std::endl;
             return 1;
         }
     }
