@@ -200,6 +200,55 @@ int main() {
         }
     }
 
+    /* RFC 9112 3.2.2: absolute-form is accepted, its authority replaces Host and the app gets the rest as URL.
+     * Every request is cut at each byte, to go through the fallback buffer too */
+    struct {
+        const char *target, *host, *url, *query, *expectedHost;
+    } absoluteCases[] = {
+        {"*", "a.com", "*", "", "a.com"},
+        {"http://a.com:8080/echo?b=c", "a.com:8080", "/echo", "b=c", "a.com:8080"},
+        {"HTTPS://a.com/", "a.com", "/", "", "a.com"},
+        {"http://a.com", "a.com", "/", "", "a.com"},
+        {"http://a.com?b=/c", "a.com", "/", "b=/c", "a.com"},
+        {"http://a.com/echo", "b.com", "/echo", "", "a.com"},
+        {"http://a.com/echo", "", "/echo", "", "a.com"},
+        /* Not absolute-form, or no valid authority */
+        {"http:/a.com/", "a.com", nullptr, nullptr, nullptr},
+        {"ftp://a.com/", "a.com", nullptr, nullptr, nullptr},
+        {"a.com/", "a.com", nullptr, nullptr, nullptr},
+        {"http:///echo", "a.com", nullptr, nullptr, nullptr},
+        {"http://?b", "a.com", nullptr, nullptr, nullptr},
+        {"http://user@a.com/", "a.com", nullptr, nullptr, nullptr},
+    };
+
+    for (auto &c : absoluteCases) {
+        std::string req = std::string("OPTIONS ") + c.target + " HTTP/1.1\r\nHost: " + c.host + "\r\n\r\n";
+        for (size_t cut = 0; cut < req.size(); cut++) {
+            int requests = 0;
+            void *absoluteUser = (void *) 13;
+            void *absoluteReturned = absoluteUser;
+            uWS::HttpParser absoluteParser;
+            for (std::string part : {req.substr(0, cut), req.substr(cut)}) {
+                unsigned int length = (unsigned int) part.size();
+                part.append(32, 'E');
+                if (length && absoluteReturned == absoluteUser) {
+                    absoluteReturned = absoluteParser.consumePostPadded(part.data(), length, absoluteUser, nullptr, [&requests, &c](void *s, uWS::HttpRequest *httpRequest) -> void * {
+                        requests += c.url && httpRequest->getUrl() == c.url && httpRequest->getQuery() == c.query && httpRequest->getHeader("host") == c.expectedHost;
+                        return s;
+                    }, [](void *s, std::string_view, bool) -> void * {
+                        return s;
+                    }).second;
+                }
+            }
+
+            bool ok = c.url ? (absoluteReturned == absoluteUser && requests == 1) : absoluteReturned != absoluteUser;
+            if (!ok) {
+                std::cerr << "Target \"" << c.target << "\" with Host \"" << c.host << "\" cut at " << cut << " expected " << (c.url ? "accept" : "400") << std::endl;
+                return 1;
+            }
+        }
+    }
+
     /* A Content-Length from 2^56 sets the chunked state bits, and the body in the next read was parsed as chunked */
     for (std::string contentLength : {"72057594037927935", "72057594037927936", "999999999999999999"}) {
         bool accept = contentLength == "72057594037927935";
