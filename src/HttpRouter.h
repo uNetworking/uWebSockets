@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <memory>
 #include <utility>
+#include <cstdint>
 
 #include <iostream>
 
