@@ -53,6 +53,17 @@ private:
         return (HttpResponseData<SSL> *) Super::getAsyncSocketData();
     }
 
+    /* RFC 9110 5.5: field values containing CR, LF or NUL are invalid. Written out they
+     * would end the field line, or the status line, and start another one. */
+    static bool isInvalidFieldText(std::string_view text) {
+        for (char c : text) {
+            if (c == '\r' || c == '\n' || c == '\0') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /* Write an unsigned 32-bit integer in hex */
     void writeUnsignedHex(unsigned int value) {
         /* Buf really only needs to be 8 long but building with
@@ -418,6 +429,12 @@ public:
             return this;
         }
 
+        /* Leave the status unwritten rather than cutting the status line short; the next
+         * writeHeader or end then writes the default one */
+        if (isInvalidFieldText(status)) {
+            return this;
+        }
+
         /* Update status */
         httpResponseData->state |= HttpResponseData<SSL>::HTTP_STATUS_CALLED;
 
@@ -431,6 +448,11 @@ public:
     HttpResponse *writeHeader(std::string_view key, std::string_view value) {
         writeStatus(HTTP_200_OK);
 
+        /* Drop the whole field rather than write a value that ends it early */
+        if (isInvalidFieldText(key) || isInvalidFieldText(value)) {
+            return this;
+        }
+
         Super::write(key.data(), (int) key.length());
         Super::write(": ", 2);
         Super::write(value.data(), (int) value.length());
@@ -441,6 +463,11 @@ public:
     /* Write an HTTP header with unsigned int value */
     HttpResponse *writeHeader(std::string_view key, uint64_t value) {
         writeStatus(HTTP_200_OK);
+
+        /* The value is a number here, but the key is still whatever the caller passed */
+        if (isInvalidFieldText(key)) {
+            return this;
+        }
 
         Super::write(key.data(), (int) key.length());
         Super::write(": ", 2);
