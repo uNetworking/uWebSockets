@@ -267,7 +267,7 @@ static inline size_t formatMessage(char *dst, const char *src, size_t length, Op
         // this is not optimal
         char *start = dst + headerLength;
         char *stop = start + length;
-        int i = 0;
+        size_t i = 0;
         while (start != stop) {
             (*start++) ^= mask[i++ % 4];
         }
