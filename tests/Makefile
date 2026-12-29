@@ -15,7 +15,7 @@ default:
 	./HttpParser
 	$(MAKE) -C ../uSockets
 	$(CXX) -std=c++17 -fsanitize=address -flto=auto -I../src -I../uSockets/src HttpResponse.cpp ../uSockets/*.o -lz -pthread -o HttpResponse
-	./HttpResponse
+	UWS_HTTP_KEEP_ALIVE_TIMEOUT=1 ./HttpResponse
 	$(CXX) -std=c++17 -fsanitize=address -flto=auto -I../src -I../uSockets/src WebSocketDropped.cpp ../uSockets/*.o -lz -pthread -o WebSocketDropped
 	./WebSocketDropped
 
