@@ -27,6 +27,7 @@
 #include "WebSocketData.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string_view>
 #include <iostream>
@@ -34,6 +35,17 @@
 
 namespace uWS {
 template<bool> struct HttpResponse;
+
+/* Seconds a connection may idle between requests */
+static const unsigned int HTTP_KEEP_ALIVE_TIMEOUT_S = []() {
+    char *end;
+    long seconds = strtol(optional_ptr(getenv("UWS_HTTP_KEEP_ALIVE_TIMEOUT")).value_or((char *) "10"), &end, 10);
+    if (*end || seconds < 1 || seconds > 960) {
+        std::cerr << "Error: UWS_HTTP_KEEP_ALIVE_TIMEOUT must be between 1 and 960 seconds!" << std::endl;
+        std::terminate();
+    }
+    return (unsigned int) seconds;
+}();
 
 template <bool SSL>
 struct HttpContext {
@@ -400,7 +412,8 @@ private:
             }
 
             /* Expect another writable event, or another request within the timeout */
-            asyncSocket->timeout(HTTP_IDLE_TIMEOUT_S);
+            bool isIdle = httpResponseData->state && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) && !asyncSocket->getBufferedAmount();
+            asyncSocket->timeout(isIdle ? HTTP_KEEP_ALIVE_TIMEOUT_S : HTTP_IDLE_TIMEOUT_S);
 
             return s;
         });

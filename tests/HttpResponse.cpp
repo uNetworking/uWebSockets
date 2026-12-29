@@ -260,6 +260,51 @@ static void expectChunked(int port, const char *path, std::string_view expectedB
     std::cout << "OK " << path << std::endl;
 }
 
+/* Runs with UWS_HTTP_KEEP_ALIVE_TIMEOUT=1, other timeouts stay at 10 seconds */
+static void expectKeepAliveTimeout(int port, const char *path) {
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t) port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+    /* The second connection never sends a request */
+    int fds[2];
+    for (int &fd : fds) {
+        fd = (int) ::socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0 || ::connect(fd, (sockaddr *) &addr, sizeof(addr)) != 0) {
+            std::cerr << "connect failed: " << std::strerror(errno) << std::endl;
+            std::abort();
+        }
+    }
+
+    timeval tv{};
+    tv.tv_sec = 6;
+    setsockopt(fds[0], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+    std::string req = std::string("GET ") + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+    if (::send(fds[0], req.data(), req.size(), 0) != (ssize_t) req.size()) {
+        std::cerr << "send failed: " << std::strerror(errno) << std::endl;
+        std::abort();
+    }
+
+    char buf[2048];
+    ssize_t n;
+    while ((n = ::recv(fds[0], buf, sizeof(buf), 0)) > 0);
+    if (n < 0 && errno != ECONNRESET) {
+        std::cerr << path << " idle connection was not closed: " << std::strerror(errno) << std::endl;
+        std::abort();
+    }
+
+    if (::recv(fds[1], buf, sizeof(buf), MSG_DONTWAIT) != -1 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+        std::cerr << "connection without a request was closed" << std::endl;
+        std::abort();
+    }
+
+    ::close(fds[0]);
+    ::close(fds[1]);
+    std::cout << "OK keep-alive timeout " << path << std::endl;
+}
+
 int main() {
     uWS::App app;
     uWS::Loop *loop = uWS::Loop::get();
@@ -409,6 +454,10 @@ int main() {
             }
         }
         std::cout << "OK /backpressure (" << decoded.size() << " decoded bytes)" << std::endl;
+
+        /* Chunked and Content-Length */
+        expectKeepAliveTimeout(port, "/write-end");
+        expectKeepAliveTimeout(port, "/not-found");
 
         loop->defer([&app]() {
             app.close();

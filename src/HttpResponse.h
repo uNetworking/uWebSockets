@@ -172,7 +172,7 @@ private:
             }
 
             /* tryEnd can never fail when in chunked mode, since we do not have tryWrite (yet), only write */
-            Super::timeout(HTTP_TIMEOUT_S);
+            Super::timeout(Super::getBufferedAmount() ? HTTP_TIMEOUT_S : HTTP_KEEP_ALIVE_TIMEOUT_S);
             return true;
         } else {
             /* Write content-length on first call */
@@ -215,7 +215,7 @@ private:
 
             /* If we are now at the end, start a timeout. Also start a timeout if we failed. */
             if (!success || httpResponseData->offset == totalSize) {
-                Super::timeout(HTTP_TIMEOUT_S);
+                Super::timeout(!success || Super::getBufferedAmount() ? HTTP_TIMEOUT_S : HTTP_KEEP_ALIVE_TIMEOUT_S);
             }
 
             /* Remove onAborted, onWritable function and mark done if we reach the end, or if we were given no data (faked size like in HEAD response) */
