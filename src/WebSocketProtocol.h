@@ -224,6 +224,26 @@ enum {
     SND_COMPRESSED = 64
 };
 
+/* Single-pass masked copy with exact length (no writes past dst + length).
+ * Unit-stride uint32_t memcpy XOR auto-vectorizes across x86-64 and ARM64
+ * without alignment or endianness assumptions. */
+static inline void xorMaskCopy(char * __restrict dst, const char * __restrict src, size_t length, const char * __restrict mask) {
+    uint32_t mask32;
+    memcpy(&mask32, mask, 4);
+    size_t blocks = length >> 2;
+    for (size_t i = 0; i < blocks; i++) {
+        uint32_t v;
+        memcpy(&v, src + i * 4, 4);
+        v ^= mask32;
+        memcpy(dst + i * 4, &v, 4);
+    }
+    size_t tail = blocks << 2;
+    size_t rem = length & 3;
+    for (size_t i = 0; i < rem; i++) {
+        dst[tail + i] = (char) (src[tail + i] ^ mask[i]);
+    }
+}
+
 template <bool isServer>
 static inline size_t formatMessage(char *dst, const char *src, size_t length, OpCode opCode, size_t reportedLength, bool compressed, bool fin) {
     size_t messageLength;
@@ -247,30 +267,18 @@ static inline size_t formatMessage(char *dst, const char *src, size_t length, Op
 
     //printf("%d\n", (int)dst[0]);
 
-    char mask[4];
-    if (!isServer) {
+    if constexpr (isServer) {
+        messageLength = headerLength + length;
+        memcpy(dst + headerLength, src, length);
+    } else {
+        char mask[4];
         dst[1] |= 0x80;
         uint32_t random = (uint32_t) rand();
         memcpy(mask, &random, 4);
         memcpy(dst + headerLength, &random, 4);
         headerLength += 4;
-    }
-
-    messageLength = headerLength + length;
-    memcpy(dst + headerLength, src, length);
-
-    if (!isServer) {
-
-        // overwrites up to 3 bytes outside of the given buffer!
-        //WebSocketProtocol<isServer>::unmaskInplace(dst + headerLength, dst + headerLength + length, mask);
-
-        // this is not optimal
-        char *start = dst + headerLength;
-        char *stop = start + length;
-        size_t i = 0;
-        while (start != stop) {
-            (*start++) ^= mask[i++ % 4];
-        }
+        messageLength = headerLength + length;
+        xorMaskCopy(dst + headerLength, src, length, mask);
     }
     return messageLength;
 }
@@ -347,11 +355,17 @@ protected:
     }
 
     static inline void unmaskInplace(char *data, char *stop, char *mask) {
-        while (data < stop) {
-            *(data++) ^= mask[0];
-            *(data++) ^= mask[1];
-            *(data++) ^= mask[2];
-            *(data++) ^= mask[3];
+        if (data >= stop) {
+            return;
+        }
+        uint32_t mask32;
+        memcpy(&mask32, mask, 4);
+        size_t blocks = ((size_t) (stop - data) + 3) >> 2;
+        for (size_t i = 0; i < blocks; i++) {
+            uint32_t v;
+            memcpy(&v, data + i * 4, 4);
+            v ^= mask32;
+            memcpy(data + i * 4, &v, 4);
         }
     }
 
