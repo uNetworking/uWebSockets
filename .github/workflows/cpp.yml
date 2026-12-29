@@ -27,7 +27,7 @@ jobs:
         path: ./out/artifacts
 
   build_windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Clone source
         run: git clone --recursive https://github.com/uNetworking/uWebSockets.git
