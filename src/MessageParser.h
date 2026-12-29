@@ -30,6 +30,9 @@
 namespace uWS {
 
     // should be templated on whether it needs at lest one header (http), or not (multipart)
+    /* Field lines follow RFC 9110 5.5 just like the ones in HttpParser: the colon follows
+     * the field name immediately, only SP and HTAB pad the value, and no other control
+     * character may appear in it. */
     static inline unsigned int getHeaders(char *postPaddedBuffer, char *end, std::pair<std::string_view, std::string_view> *headers) {
         char *preliminaryKey, *preliminaryValue, *start = postPaddedBuffer;
 
@@ -43,11 +46,22 @@ namespace uWS {
                     return 0;
                 }
             } else {
+                /* The colon follows the field name with nothing in between, and the name is not empty */
+                if (*postPaddedBuffer != ':' || preliminaryKey == postPaddedBuffer) {
+                    return 0;
+                }
                 headers->first = std::string_view(preliminaryKey, (size_t) (postPaddedBuffer - preliminaryKey));
-                for (postPaddedBuffer++; (*postPaddedBuffer == ':' || *(unsigned char *)postPaddedBuffer < 33) && *postPaddedBuffer != '\r'; postPaddedBuffer++);
+                /* Only SP and HTAB pad the field value */
+                for (postPaddedBuffer++; (*postPaddedBuffer == ' ') | (*postPaddedBuffer == '\t'); postPaddedBuffer++);
                 preliminaryValue = postPaddedBuffer;
-                postPaddedBuffer = (char *) memchr(postPaddedBuffer, '\r', end - postPaddedBuffer);
-                if (postPaddedBuffer && postPaddedBuffer[1] == '\n') {
+                /* Scan for the CR that ends this field line; no other control character belongs in the value */
+                while (postPaddedBuffer != end && *postPaddedBuffer != '\r') {
+                    if ((*(unsigned char *)postPaddedBuffer < 32) & (*postPaddedBuffer != '\t')) {
+                        return 0;
+                    }
+                    postPaddedBuffer++;
+                }
+                if (postPaddedBuffer != end && postPaddedBuffer[1] == '\n') {
                     headers->second = std::string_view(preliminaryValue, (size_t) (postPaddedBuffer - preliminaryValue));
                     postPaddedBuffer += 2;
                     headers++;

@@ -13,6 +13,8 @@ default:
 	./ExtensionsNegotiator
 	$(CXX) -std=c++17 -fsanitize=address HttpParser.cpp -o HttpParser
 	./HttpParser
+	$(CXX) -std=c++17 -fsanitize=address Multipart.cpp -o Multipart
+	./Multipart
 	$(CXX) -std=c++17 -fsanitize=address,undefined -I../uSockets/src WebSocketMaskingOverflow.cpp -o WebSocketMaskingOverflow
 	./WebSocketMaskingOverflow
 	$(CXX) -std=c++17 -fsanitize=address,undefined -I../uSockets/src WebSocketMaskingParity.cpp -o WebSocketMaskingParity
