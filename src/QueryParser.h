@@ -28,6 +28,18 @@ namespace uWS {
      * told apart from an empty value (?debug=) by comparing data() == UWS_VALUELESS_QUERY */
     inline constexpr char UWS_VALUELESS_QUERY[] = "";
 
+    /* Returns the value of one hex digit, or -1 for any other byte */
+    static inline int hexDigit(char c) {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        } else if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        } else if (c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        return -1;
+    }
+
     /* Takes raw query including initial '?' sign. Will inplace decode, so input will mutate */
     static inline std::string_view getDecodedQueryValue(std::string_view key, std::string_view rawQuery) {
 
@@ -76,16 +88,10 @@ namespace uWS {
                                     }
 
                                     /* Two bytes hex */
-                                    int hex1 = in[i + 1] - '0';
-                                    if (hex1 > 9) {
-                                        hex1 &= 223;
-                                        hex1 -= 7;
-                                    }
-
-                                    int hex2 = in[i + 2] - '0';
-                                    if (hex2 > 9) {
-                                        hex2 &= 223;
-                                        hex2 -= 7;
+                                    int hex1 = hexDigit(in[i + 1]);
+                                    int hex2 = hexDigit(in[i + 2]);
+                                    if (hex1 < 0 || hex2 < 0) {
+                                        return {};
                                     }
 
                                     *((unsigned char *) &in[out]) = (unsigned char) (hex1 * 16 + hex2);

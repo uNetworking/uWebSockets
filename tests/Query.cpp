@@ -63,5 +63,23 @@ int main() {
         assert(uWS::getDecodedQueryValue("flag", (char *) buf.data()).data() == uWS::UWS_VALUELESS_QUERY);
     }
 
+    {
+        /* A percent escape with a non-hex digit is not a percent escape (RFC 3986 2.1) */
+        std::string buf = "?file=..%YFetc%YFpasswd";
+        assert(uWS::getDecodedQueryValue("file", (char *) buf.data()).data() == nullptr);
+    }
+
+    {
+        /* Same for the two that would otherwise give CR and LF */
+        std::string buf = "?a=%GD%GA";
+        assert(uWS::getDecodedQueryValue("a", (char *) buf.data()).data() == nullptr);
+    }
+
+    {
+        /* Hex digits of either case still decode */
+        std::string buf = "?a=%2F%2f%aB%Ab";
+        assert(uWS::getDecodedQueryValue("a", (char *) buf.data()) == "//\xab\xab");
+    }
+
     return 0;
 }
