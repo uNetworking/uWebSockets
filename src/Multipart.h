@@ -133,28 +133,86 @@ namespace uWS {
         /* Construct the parser based on contentType (reads boundary) */
         MultipartParser(std::string_view contentType) {
 
-            /* We expect the form "multipart/something;somethingboundary=something" */
+            /* We expect the form "multipart/something; boundary=something" */
             if (contentType.length() < 10 || contentType.substr(0, 10) != "multipart/") {
                 return;
             }
 
-            /* For now we simply guess boundary will lie between = and end. This is not entirely
-            * standards compliant as boundary may be expressed with or without " and spaces */
-            auto equalToken = contentType.find('=', 10);
-            if (equalToken != std::string_view::npos) {
+            /* The boundary is a parameter like any other: it can be quoted and it can come
+             * before or after other parameters such as charset (RFC 2045 5.1, RFC 2046 5.1.1) */
+            size_t i = contentType.find(';', 10);
+            while (i < contentType.length()) {
+                /* Skip the ; and any whitespace before the parameter name */
+                for (i++; i < contentType.length() && (contentType[i] == ' ' || contentType[i] == '\t'); i++);
 
-                /* Boundary must be less than or equal to 70 chars yet 1 char or longer */
-                std::string_view boundary = contentType.substr(equalToken + 1);
-                if (!boundary.length() || boundary.length() > 70) {
-                    /* Invalid size */
+                size_t nameStart = i;
+                for (; i < contentType.length() && contentType[i] != '=' && contentType[i] != ';'; i++);
+                std::string_view name = contentType.substr(nameStart, i - nameStart);
+                while (name.length() && (name.back() == ' ' || name.back() == '\t')) {
+                    name.remove_suffix(1);
+                }
+
+                if (i == contentType.length() || contentType[i] == ';') {
+                    /* A parameter without value */
+                    continue;
+                }
+
+                /* Skip the = and any whitespace before the value */
+                for (i++; i < contentType.length() && (contentType[i] == ' ' || contentType[i] == '\t'); i++);
+
+                std::string_view value;
+                bool quoted = i < contentType.length() && contentType[i] == '\"';
+                if (quoted) {
+                    size_t valueStart = ++i;
+                    for (; i < contentType.length() && contentType[i] != '\"'; i++) {
+                        /* Skip the escaped char of a quoted-pair */
+                        if (contentType[i] == '\\') {
+                            i++;
+                        }
+                    }
+                    if (i >= contentType.length()) {
+                        /* Unterminated quoted string */
+                        return;
+                    }
+                    value = contentType.substr(valueStart, i - valueStart);
+                    i = contentType.find(';', i);
+                } else {
+                    size_t valueStart = i;
+                    i = contentType.find(';', i);
+                    value = contentType.substr(valueStart, i == std::string_view::npos ? std::string_view::npos : i - valueStart);
+                    while (value.length() && (value.back() == ' ' || value.back() == '\t')) {
+                        value.remove_suffix(1);
+                    }
+                }
+
+                /* Parameter names are case-insensitive */
+                bool isBoundary = name.length() == 8;
+                for (size_t j = 0; isBoundary && j < 8; j++) {
+                    isBoundary = (name[j] | 32) == "boundary"[j];
+                }
+                if (!isBoundary) {
+                    continue;
+                }
+
+                /* Copy the boundary after two hyphens, unescaping any quoted-pair */
+                size_t length = 0;
+                for (size_t j = 0; j < value.length(); j++) {
+                    if (quoted && value[j] == '\\') {
+                        j++;
+                    }
+                    /* Boundary must be less than or equal to 70 chars yet 1 char or longer */
+                    if (length == 70) {
+                        return;
+                    }
+                    prependedBoundaryBuffer[2 + length++] = value[j];
+                }
+                if (!length) {
                     return;
                 }
 
-                /* Prepend it with two hyphens */
                 prependedBoundaryBuffer[0] = prependedBoundaryBuffer[1] = '-';
-                memcpy(&prependedBoundaryBuffer[2], boundary.data(), boundary.length());
-
-                prependedBoundary = {prependedBoundaryBuffer, boundary.length() + 2};
+                prependedBoundary = {prependedBoundaryBuffer, length + 2};
+                return;
             }
         }
 
