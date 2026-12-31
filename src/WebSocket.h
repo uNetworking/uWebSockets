@@ -116,8 +116,11 @@ public:
             (us_socket_context_t *) us_socket_context(SSL, (us_socket_t *) this)
         );
 
-        /* Skip sending and report success if we are over the limit of maxBackpressure */
-        if (webSocketContextData->maxBackpressure && webSocketContextData->maxBackpressure < getBufferedAmount()) {
+        /* Skip sending and report success if we are over the limit of maxBackpressure.
+         * The close frame is only dropped if we close on the limit anyway, otherwise end() needs it
+         * queued to postpone FIN until everything is drained */
+        if (webSocketContextData->maxBackpressure && webSocketContextData->maxBackpressure < getBufferedAmount()
+            && (opCode != OpCode::CLOSE || webSocketContextData->closeOnBackpressureLimit)) {
             /* Also defer a close if we should */
             if (webSocketContextData->closeOnBackpressureLimit) {
                 us_socket_shutdown_read(SSL, (us_socket_t *) this);
