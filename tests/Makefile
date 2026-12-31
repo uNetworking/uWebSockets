@@ -22,6 +22,8 @@ default:
 	UWS_HTTP_KEEP_ALIVE_TIMEOUT=1 ./HttpResponse
 	$(CXX) -std=c++17 -fsanitize=address -flto=auto -I../src -I../uSockets/src WebSocketDropped.cpp ../uSockets/*.o -lz -pthread -o WebSocketDropped
 	./WebSocketDropped
+	$(CXX) -std=c++17 -fsanitize=address -flto=auto -I../src -I../uSockets/src WebSocketEndBackpressure.cpp ../uSockets/*.o -lz -pthread -o WebSocketEndBackpressure
+	./WebSocketEndBackpressure
 
 performance:
 	$(CXX) -std=c++17 HttpRouter.cpp -O3 -o HttpRouter
